@@ -308,4 +308,4 @@ def generate_theoretical_reference_graphs():
     print(f"\nAll 7 graphs displayed. Files saved in: {OUTPUT_DIR}")
     return generated
 
-results = generate_theoretical_reference_graphs()
+graph_results = generate_theoretical_reference_graphs()
