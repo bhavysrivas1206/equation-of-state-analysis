@@ -9,6 +9,10 @@ Original file is located at
 
 import sympy as sp
 import pandas as pd
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.optimize import root
 
 '''
   P     - Pressure
@@ -23,14 +27,11 @@ import pandas as pd
 P, T, Vm, R = sp.symbols('P T Vm R', positive=True)
 a, b, c, alpha = sp.symbols('a b c alpha', positive=True)
 rho = sp.symbols('rho', positive=True)
-
 omega = sp.symbols('omega', real=True)
 Tc = sp.symbols('Tc', positive=True)
-
-Tr = T / Tc
-
 F = sp.symbols('F', real=True)
 
+Tr = T / Tc
 alpha_SRK = (1 + F*(1 - sp.sqrt(Tr)))**2
 alpha_PR = (1 + F*(1 - sp.sqrt(Tr)))**2
 alpha_PT = (1 + F*(1 - sp.sqrt(Tr)))**2
@@ -66,81 +67,65 @@ P_eos = [
 ]
 
 for eos, eos_name in P_eos:
+  P_expr = sp.sympify(eos, locals=locals_dict)
 
-    P_expr = sp.sympify(eos, locals=locals_dict)
-
-    Z = sp.simplify(P_expr * Vm / (R * T))
-
-    Z_rho = Z.subs(Vm, 1/rho)
+  Z = sp.simplify(P_expr * Vm / (R * T))
+  Z_rho = Z.subs(Vm, 1/rho)
 
     # Expand only in density, without expanding alpha functions
-    Z_series = sp.series(Z_rho, rho, 0, 4).removeO()
+  Z_series = sp.series(Z_rho, rho, 0, 4).removeO()
 
-    B = sp.factor(Z_series.coeff(rho, 1))
-    C = sp.factor(Z_series.coeff(rho, 2))
-    D = sp.factor(Z_series.coeff(rho, 3))
+  B = sp.factor(Z_series.coeff(rho, 1))
+  C = sp.factor(Z_series.coeff(rho, 2))
+  D = sp.factor(Z_series.coeff(rho, 3))
 
     # Substitute alpha functions only after extracting coefficients
-    if eos_name == "Soave-RK":
-        B, C, D = [x.subs(alpha, alpha_SRK) for x in (B, C, D)]
-
-    elif eos_name == "Peng-Robinson":
-        B, C, D = [x.subs(alpha, alpha_PR) for x in (B, C, D)]
-
-    elif eos_name == "Patel-Teja":
-        B, C, D = [x.subs(alpha, alpha_PT) for x in (B, C, D)]
-
-    # Boyle temperature
-    if eos_name == "Soave-RK":
-        Boyle_T = sp.Eq(T, a*alpha_SRK/(R*b))
-    elif eos_name == "Peng-Robinson":
-        Boyle_T = sp.Eq(T, a*alpha_PR/(R*b))
-    elif eos_name == "Patel-Teja":
-        Boyle_T = sp.Eq(T, a*alpha_PT/(R*b))
-    else:
-        Boyle_solutions = sp.solve(B, T)
-        Boyle_T = sp.simplify(Boyle_solutions[0]) if Boyle_solutions else "No analytical solution"
-
-    results.append({
-        "EOS Name": eos_name,
-        "EOS Equation": eos,
-        "Z": Z,
-        "B": B,
-        "C": C,
-        "D": D,
-        "Boyle Temperature": Boyle_T
-    })
-
-    print("="*70)
-    print("EOS Name:", eos_name)
-    print("B =", B)
-    print("C =", C)
-    print("D =", D)
-    print("Boyle Temperature =", Boyle_T)
-
-if eos_name == "Soave-RK":
+  if eos_name == "Soave-RK":
     B, C, D = [x.subs(alpha, alpha_SRK) for x in (B, C, D)]
-
-elif eos_name == "Peng-Robinson":
+  elif eos_name == "Peng-Robinson":
     B, C, D = [x.subs(alpha, alpha_PR) for x in (B, C, D)]
-
-elif eos_name == "Patel-Teja":
+  elif eos_name == "Patel-Teja":
     B, C, D = [x.subs(alpha, alpha_PT) for x in (B, C, D)]
 
+    # Boyle temperature
+  if eos_name == "Soave-RK":
+    BT = sp.Eq(T, a*alpha_SRK/(R*b))
+  elif eos_name == "Peng-Robinson":
+    BT = sp.Eq(T, a*alpha_PR/(R*b))
+  elif eos_name == "Patel-Teja":
+    BT = sp.Eq(T, a*alpha_PT/(R*b))
+  else:
+    Boyle_solutions = sp.solve(B, T)
+    BT = sp.simplify(Boyle_solutions[0]) if Boyle_solutions else "No analytical solution"
+
+  results.append({
+      "EOS Name": eos_name,
+      "EOS Equation": eos,
+      "Z": Z,
+      "B": B,
+      "C": C,
+      "D": D,
+      "Boyle Temperature": BT
+  })
+
+  print("="*70)
+  print("EOS Name:", eos_name)
+  print("B =", B)
+  print("C =", C)
+  print("D =", D)
+  print("Boyle Temperature =", BT)
+  print()
+
 # Create numerical functions for temperature-dependent virial coefficients
-
 virial_functions = {}
-
 for row in results:
+  eos_name = row["EOS Name"]
 
-    eos_name = row["EOS Name"]
-
-    virial_functions[eos_name] = {
-        "B": sp.lambdify((T, R, a, b, c, Tc, F), row["B"], modules="numpy"),
-        "C": sp.lambdify((T, R, a, b, c, Tc, F), row["C"], modules="numpy"),
-        "D": sp.lambdify((T, R, a, b, c, Tc, F), row["D"], modules="numpy")
-    }
-
+  virial_functions[eos_name] = {
+      "B": sp.lambdify((T, R, a, b, c, Tc, F), row["B"], modules="numpy"),
+      "C": sp.lambdify((T, R, a, b, c, Tc, F), row["C"], modules="numpy"),
+      "D": sp.lambdify((T, R, a, b, c, Tc, F), row["D"], modules="numpy")
+  }
 print("\nTemperature-dependent virial functions created successfully.")
 
 df = pd.DataFrame(results)
@@ -152,15 +137,10 @@ print("FINAL TABLE")
 print("=" * 120)
 print(df.to_string(index=False))
 
-import os
-import numpy as np
-import matplotlib.pyplot as plt
-from scipy.optimize import root
-
-TR_MIN = 0.50
-TR_MAX = 2.00
-N_TEMPERATURE_POINTS = 200
-OUTPUT_DIR = "Results"
+minTr = 0.50
+maxTr = 2.00
+nPoints = 200
+dir = "Results"
 REFERENCE_OMEGA = 0.10
 
 REFERENCE_F = {
@@ -234,78 +214,75 @@ def _critical_reference_parameters(eos_name, eos_string):
     }
 
 def generate_theoretical_reference_graphs():
-    """Generate one graph per EOS, with B/b, C/b² and D/b³ together.
+    # Generate one graph per EOS, with B/b, C/b² and D/b³ together.
+    # Reduced temperature is Tr=T/Tc.
 
-    Reduced temperature is Tr=T/Tc. The reference scaling R=b=Tc=1
-    removes dimensional fluid properties. Omega and Patel-Teja c/b remain
-    explicit reference assumptions where the EOS formulation requires them.
-    """
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    Tr_values = np.linspace(TR_MIN, TR_MAX, N_TEMPERATURE_POINTS)
-    generated = {}
+  os.makedirs(dir, exist_ok=True)
+  Tr_values = np.linspace(minTr, maxTr, nPoints)
+  generated = {}
 
-    for eos_string, eos_name in P_eos:
-      pars = _critical_reference_parameters(eos_name, eos_string)
-      T_values = Tr_values * pars["Tc"]
-      args = (T_values, pars["R"], pars["a"], pars["b"], pars["c"], pars["Tc"], pars["F"])
+  for eos_string, eos_name in P_eos:
+    pars = _critical_reference_parameters(eos_name, eos_string)
+    T_values = Tr_values * pars["Tc"]
+    args = (T_values, pars["R"], pars["a"], pars["b"], pars["c"], pars["Tc"], pars["F"])
 
       # Direct numerical substitution before evaluation
-      row = next(r for r in results if r["EOS Name"] == eos_name)
+    row = next(r for r in results if r["EOS Name"] == eos_name)
 
-      substitutions = {
+    substitutions = {
           R: pars["R"],
           a: pars["a"],
           b: pars["b"],
           c: pars["c"],
           Tc: pars["Tc"],
           F: pars["F"]
-          }
-      B_expr = row["B"].subs(substitutions)
-      C_expr = row["C"].subs(substitutions)
-      D_expr = row["D"].subs(substitutions)
+    }
+    B_expr = row["B"].subs(substitutions)
+    C_expr = row["C"].subs(substitutions)
+    D_expr = row["D"].subs(substitutions)
 
-      B_func = sp.lambdify(T, B_expr, modules="numpy")
-      C_func = sp.lambdify(T, C_expr, modules="numpy")
-      D_func = sp.lambdify(T, D_expr, modules="numpy")
+    B_func = sp.lambdify(T, B_expr, modules="numpy")
+    C_func = sp.lambdify(T, C_expr, modules="numpy")
+    D_func = sp.lambdify(T, D_expr, modules="numpy")
 
-      Bv = np.broadcast_to(np.asarray(B_func(T_values), dtype=float),T_values.shape)
-      Cv = np.broadcast_to(np.asarray(C_func(T_values), dtype=float),T_values.shape)
-      Dv = np.broadcast_to(np.asarray(D_func(T_values), dtype=float),T_values.shape)
+    Bv = np.broadcast_to(np.asarray(B_func(T_values), dtype=float),T_values.shape)
+    Cv = np.broadcast_to(np.asarray(C_func(T_values), dtype=float),T_values.shape)
+    Dv = np.broadcast_to(np.asarray(D_func(T_values), dtype=float),T_values.shape)
 
-      Bstar = Bv / pars["b"]
-      Cstar = Cv / (pars["b"] ** 2)
-      Dstar = Dv / (pars["b"] ** 3)
+    Bstar = Bv / pars["b"]
+    Cstar = Cv / (pars["b"] ** 2)
+    Dstar = Dv / (pars["b"] ** 3)
 
-      df_plot = pd.DataFrame({
-          "Tr_T_over_Tc": Tr_values,
-          "B_over_b": Bstar,
-          "C_over_b2": Cstar,
-          "D_over_b3": Dstar
-          })
-      safe = eos_name.replace("-", "_").replace(" ", "_")
-      csv_path = os.path.join(OUTPUT_DIR, f"{safe}_dimensionless_virial.csv")
-      png_path = os.path.join(OUTPUT_DIR, f"{safe}_dimensionless_virial.png")
-      df_plot.to_csv(csv_path, index=False)
+    df_plot = pd.DataFrame({
+        "Tr_T_over_Tc": Tr_values,
+        "B_over_b": Bstar,
+        "C_over_b2": Cstar,
+        "D_over_b3": Dstar
+        })
+    safe = eos_name.replace("-", "_").replace(" ", "_")
+    csv_path = os.path.join(dir, f"{safe}_dimensionless_virial.csv")
+    png_path = os.path.join(dir, f"{safe}_dimensionless_virial.png")
+    df_plot.to_csv(csv_path, index=False)
 
-      plt.figure(figsize=(9, 6))
-      plt.plot(Tr_values, Bstar, label=r"$B^*=B/b$", linewidth=2)
-      plt.plot(Tr_values, Cstar, label=r"$C^*=C/b^2$", linewidth=2)
-      plt.plot(Tr_values, Dstar, label=r"$D^*=D/b^3$", linewidth=2)
-      plt.axhline(0, linewidth=0.8)
-      plt.xlabel(r"Reduced temperature, $T_r=T/T_c$")
-      plt.ylabel("Dimensionless virial coefficient")
-      plt.title(f"{eos_name}: Dimensionless Virial Coefficients")
-      plt.grid(True, alpha=0.3)
-      plt.legend()
-      plt.tight_layout()
-      plt.savefig(png_path, dpi=300)
-      plt.show()  # Displays directly in Google Colab
-      plt.close()
+    plt.figure(figsize=(9, 6))
+    plt.plot(Tr_values, Bstar, label=r"$B^*=B/b$", linewidth=2)
+    plt.plot(Tr_values, Cstar, label=r"$C^*=C/b^2$", linewidth=2)
+    plt.plot(Tr_values, Dstar, label=r"$D^*=D/b^3$", linewidth=2)
+    plt.axhline(0, linewidth=0.8)
+    plt.xlabel(r"Reduced temperature, $T_r=T/T_c$")
+    plt.ylabel("Dimensionless virial coefficient")
+    plt.title(f"{eos_name}: Dimensionless Virial Coefficients")
+    plt.grid(True, alpha=0.3)
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(png_path, dpi=300)
+    plt.show()
+    plt.close()
 
-      generated[eos_name] = {"csv": csv_path, "png": png_path, "data": df_plot, "reference_parameters": pars}
-      print(f"{eos_name}: saved CSV and graph.")
+    generated[eos_name] = {"csv": csv_path, "png": png_path, "data": df_plot, "reference_parameters": pars}
+    print(f"{eos_name}: saved CSV and graph.")
 
-    print(f"\nAll 7 graphs displayed. Files saved in: {OUTPUT_DIR}")
-    return generated
+  print(f"\nAll 7 graphs displayed. Files saved in: {dir}")
+  return generated
 
-graph_results = generate_theoretical_reference_graphs()
+results = generate_theoretical_reference_graphs()
